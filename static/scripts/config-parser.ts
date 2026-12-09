@@ -1,6 +1,8 @@
 import YAML from "yaml";
 import { Plugin, PluginConfig } from "../types/plugins";
 import { Octokit } from "@octokit/rest";
+import { getManifestCache } from "../utils/storage";
+import { isMatchingPluginIdentifier, parseOrganizationRepository } from "../utils/strings";
 import { toastNotification } from "../utils/toaster";
 import { CONFIG_FULL_PATH, CONFIG_ORG_REPO } from "@ubiquity-os/plugin-sdk/constants";
 
@@ -167,12 +169,24 @@ export class ConfigParser {
   addPlugin(plugin: Plugin) {
     const parsedConfig = this.parseConfig(this.repoConfig);
     parsedConfig.plugins ??= [];
+    const manifestCache = getManifestCache();
+    const targetIdentifier = parseOrganizationRepository(plugin.uses[0].plugin) || plugin.uses[0].plugin;
+    const normalizedPlugin: Plugin = {
+      ...plugin,
+      uses: [
+        {
+          ...plugin.uses[0],
+          plugin: targetIdentifier,
+        },
+      ],
+    };
 
-    const existingPlugin = parsedConfig.plugins.find((p) => p.uses[0].plugin === plugin.uses[0].plugin);
+    const existingPlugin = parsedConfig.plugins.find((p) => isMatchingPluginIdentifier(p.uses[0].plugin, targetIdentifier, manifestCache));
     if (existingPlugin) {
-      existingPlugin.uses[0].with = plugin.uses[0].with;
+      existingPlugin.uses[0].plugin = targetIdentifier;
+      existingPlugin.uses[0].with = normalizedPlugin.uses[0].with;
     } else {
-      parsedConfig.plugins.push(plugin);
+      parsedConfig.plugins.push(normalizedPlugin);
     }
 
     this.newConfigYml = YAML.stringify(parsedConfig);
@@ -186,8 +200,10 @@ export class ConfigParser {
       toastNotification("No plugins found in config", { type: "error" });
       return;
     }
+    const manifestCache = getManifestCache();
+    const targetIdentifier = parseOrganizationRepository(plugin.uses[0].plugin) || plugin.uses[0].plugin;
 
-    parsedConfig.plugins = parsedConfig.plugins.filter((p: Plugin) => p.uses[0].plugin !== plugin.uses[0].plugin);
+    parsedConfig.plugins = parsedConfig.plugins.filter((p: Plugin) => !isMatchingPluginIdentifier(p.uses[0].plugin, targetIdentifier, manifestCache));
     this.newConfigYml = YAML.stringify(parsedConfig);
     this.repoConfig = this.newConfigYml;
     this.saveConfig();

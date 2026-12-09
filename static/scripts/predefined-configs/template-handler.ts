@@ -9,7 +9,7 @@ import { addTrackedEventListener, updateGuiTitle } from "../rendering/utils";
 import { Manifest, ManifestPreDecode, Plugin, PluginConfig } from "../../types/plugins";
 import { createConfigParamTooltip, createElement, createInputRow } from "../../utils/element-helpers";
 import { getManifestCache } from "../../utils/storage";
-import { STRINGS } from "../../utils/strings";
+import { isMatchingPluginIdentifier, parseOrganizationRepository, resolvePluginRepository, STRINGS } from "../../utils/strings";
 import { toastNotification } from "../../utils/toaster";
 
 type TemplateTypes = "minimal" | "full-defaults" | "custom";
@@ -98,10 +98,10 @@ async function handleFullDefaultsTemplate(renderer: ManifestRenderer): Promise<s
   const config = await response.text();
 
   const manifestCache = getManifestCache();
-  const plugins = Object.keys(manifestCache).map((key) => manifestCache[key]);
+  const pluginEntries = Object.keys(manifestCache).map((key) => ({ key, plugin: manifestCache[key] }));
   const pluginWithDefaults: { name: string; defaults: ManifestPreDecode }[] = [];
 
-  plugins.forEach((plugin) => {
+  pluginEntries.forEach(({ key, plugin }) => {
     const {
       manifest: { configuration },
     } = plugin;
@@ -109,7 +109,7 @@ async function handleFullDefaultsTemplate(renderer: ManifestRenderer): Promise<s
       return;
     }
     pluginWithDefaults.push({
-      name: plugin.homepageUrl || plugin.manifest.name,
+      name: resolvePluginRepository(plugin, key) || plugin.manifest.name,
       defaults: buildDefaultValues(configuration),
     });
   });
@@ -198,17 +198,17 @@ function writeRequiredConfig(plugins: { name: string; defaults: Manifest["config
   const newConfig = parseConfigInputs(configInputs, {} as Manifest, plugins);
 
   const manifestCache = getManifestCache();
-  const pluginNames = Object.values(manifestCache).map((plugin) => plugin.homepageUrl || plugin.manifest.name);
+  const resolvedRepositories = Object.keys(manifestCache)
+    .map((key) => resolvePluginRepository(manifestCache[key], key))
+    .filter((repo): repo is string => Boolean(repo));
 
   const pluginArr: Plugin[] = [];
 
   for (const [name, config] of Object.entries(newConfig.config)) {
-    // this relies on the worker deployment url containing the plugin name
-    const pluginUrl = pluginNames.find((url) => {
-      return url.includes(name);
-    });
+    const directOrgRepo = parseOrganizationRepository(name);
+    const pluginRepository = directOrgRepo || resolvedRepositories.find((repo) => isMatchingPluginIdentifier(name, repo, manifestCache) || repo.includes(name));
 
-    if (!pluginUrl) {
+    if (!pluginRepository) {
       toastNotification(`No plugin URL found for ${name}.`, {
         type: "error",
         shouldAutoDismiss: true,
@@ -220,7 +220,7 @@ function writeRequiredConfig(plugins: { name: string; defaults: Manifest["config
     const plugin: Plugin = {
       uses: [
         {
-          plugin: pluginUrl,
+          plugin: pluginRepository,
           with: config as Record<string, unknown>,
         },
       ],

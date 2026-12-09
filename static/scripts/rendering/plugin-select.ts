@@ -1,7 +1,7 @@
 import { Plugin } from "../../types/plugins";
 import { createElement } from "../../utils/element-helpers";
 import { getManifestCache } from "../../utils/storage";
-import { STRINGS } from "../../utils/strings";
+import { isMatchingPluginIdentifier, resolvePluginRepository, STRINGS } from "../../utils/strings";
 import { ManifestRenderer } from "../render-manifest";
 import { renderConfigEditor } from "./config-editor";
 import { controlButtons } from "./control-buttons";
@@ -56,10 +56,20 @@ export function renderPluginSelector(renderer: ManifestRenderer): void {
     if (!manifestCache[pluginName]?.manifest?.name) {
       return;
     }
-    const reg = new RegExp(pluginName, "i");
-    const installedPlugin: Plugin | undefined = installedPlugins.find((plugin) => reg.test(plugin.uses[0].plugin));
-
     const defaultForInstalled = manifestCache[pluginName];
+    const pluginRepository = resolvePluginRepository(defaultForInstalled, pluginName);
+    const reg = new RegExp(pluginName, "i");
+    const installedPlugin: Plugin | undefined = installedPlugins.find((plugin) => {
+      const configuredTarget = plugin.uses?.[0]?.plugin;
+      if (!configuredTarget) {
+        return false;
+      }
+      if (pluginRepository && isMatchingPluginIdentifier(configuredTarget, pluginRepository, manifestCache)) {
+        return true;
+      }
+      return reg.test(configuredTarget);
+    });
+
     const optionText = pluginName.replace(/-/g, " ").replace(/\b\w/g, (l) => l.toUpperCase());
     const indicator = installedPlugin ? "🟢" : "🔴";
 
@@ -70,9 +80,9 @@ export function renderPluginSelector(renderer: ManifestRenderer): void {
     optionDiv.appendChild(textSpan);
     optionDiv.appendChild(indicatorSpan);
 
-    // if there is no `homepage_url` disable the plugin option
-    if (!manifestCache[pluginName].homepageUrl) {
-      console.log("No homepage url found for", {
+    // if no valid `organization/repository` identifier can be resolved, disable the plugin option
+    if (!pluginRepository) {
+      console.log("No plugin repository found for", {
         pluginName,
         manifest: manifestCache[pluginName].manifest,
       });
@@ -82,7 +92,7 @@ export function renderPluginSelector(renderer: ManifestRenderer): void {
       optionDiv.addEventListener("click", () => {
         selectSelected.textContent = optionText;
         closeAllSelect();
-        localStorage.setItem("selectedPluginManifest", JSON.stringify(defaultForInstalled));
+        localStorage.setItem("selectedPluginManifest", JSON.stringify({ ...defaultForInstalled, repository: pluginRepository }));
         renderConfigEditor(renderer, defaultForInstalled.manifest, installedPlugin?.uses[0].with);
       });
     }

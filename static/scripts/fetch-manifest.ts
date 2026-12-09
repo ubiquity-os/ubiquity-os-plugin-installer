@@ -1,7 +1,23 @@
 import { Octokit } from "@octokit/rest";
 import { CONFIG_FULL_PATH, CONFIG_ORG_REPO, DEV_CONFIG_FULL_PATH } from "@ubiquity-os/plugin-sdk/constants";
 import { ManifestPreDecode, PluginConfig } from "../types/plugins";
+import { parseOrganizationRepository, STRINGS } from "../utils/strings";
 import YAML from "yaml";
+
+function isValidPluginHomepageUrl(homepageUrl: string): boolean {
+  if (parseOrganizationRepository(homepageUrl) !== null || homepageUrl.startsWith("ubiquity-os")) {
+    return true;
+  }
+  try {
+    const parsed = new URL(homepageUrl);
+    if (parsed.protocol !== "https:") {
+      return false;
+    }
+    return parsed.hostname.endsWith("ubiquity.workers.dev") || parsed.hostname.endsWith(".deno.dev") || parsed.hostname.endsWith(".ubq.fi");
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Responsible for:
@@ -30,7 +46,7 @@ export class ManifestFetcher {
    * used to `disable` the `plugin-select` button in the UI.
    */
   async fetchMarketplaceManifests() {
-    const org = "ubiquity-os-marketplace";
+    const org = STRINGS.MARKETPLACE_ORG;
     if (!this._octokit) {
       throw new Error("Octokit not initialized");
     }
@@ -46,13 +62,15 @@ export class ManifestFetcher {
       }
       const readme = await this.fetchPluginReadme(this.createGithubRawEndpoint(org, repo.name, "development", "README.md"));
       let homepageUrl = manifest.homepage_url || null;
+      let hasInvalidHomepageUrl = false;
 
-      if (homepageUrl && !homepageUrl.endsWith("ubiquity.workers.dev") && !homepageUrl.startsWith("ubiquity-os")) {
+      if (homepageUrl && !isValidPluginHomepageUrl(homepageUrl)) {
         console.error("Invalid homepage url", homepageUrl);
         homepageUrl = null;
+        hasInvalidHomepageUrl = true;
       }
 
-      if (!homepageUrl) {
+      if (!homepageUrl && !hasInvalidHomepageUrl) {
         const repoUrls = Array.from(this.pluginUrls);
         for (const url of repoUrls) {
           if (url.includes(repo.name)) {
@@ -67,7 +85,10 @@ export class ManifestFetcher {
         manifest.name = repo.name;
       }
 
-      manifestCache[repo.name] = { manifest, readme, homepageUrl };
+      const repoFullName = "full_name" in repo && typeof repo.full_name === "string" ? repo.full_name : null;
+      const repository = hasInvalidHomepageUrl ? null : parseOrganizationRepository(repoFullName) || `${org}/${repo.name}`;
+
+      manifestCache[repo.name] = { manifest, readme, homepageUrl, repository };
     }
 
     localStorage.setItem("manifestCache", JSON.stringify(manifestCache));
@@ -182,15 +203,21 @@ export class ManifestFetcher {
 
     for (const config of Object.values(configFileContents)) {
       const configObj = YAML.parse(config) as PluginConfig;
-      for (const plugin of configObj.plugins) {
-        const pluginUrl = plugin.uses?.[0].plugin; // we only use single chain plugins for now, needs to be updated for multi-chain
-        if (!pluginUrl) {
-          console.error("No plugin url found in config", {
-            plugin,
-            configObj,
-          });
-        } else {
-          this.pluginUrls.add(pluginUrl);
+      if (Array.isArray(configObj?.plugins)) {
+        for (const plugin of configObj.plugins) {
+          const pluginUrl = plugin.uses?.[0]?.plugin; // we only use single chain plugins for now, needs to be updated for multi-chain
+          if (!pluginUrl) {
+            console.error("No plugin url found in config", {
+              plugin,
+              configObj,
+            });
+          } else {
+            this.pluginUrls.add(pluginUrl);
+          }
+        }
+      } else if (configObj?.plugins && typeof configObj.plugins === "object") {
+        for (const pluginKey of Object.keys(configObj.plugins)) {
+          this.pluginUrls.add(pluginKey);
         }
       }
     }

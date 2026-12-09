@@ -1,6 +1,7 @@
 import MarkdownIt from "markdown-it";
 import { Manifest, Plugin } from "../../types/plugins";
 import { getManifestCache } from "../../utils/storage";
+import { isMatchingPluginIdentifier, resolvePluginRepository } from "../../utils/strings";
 import { ManifestRenderer } from "../render-manifest";
 import { controlButtons } from "./control-buttons";
 import { processProperties } from "./input-parsing";
@@ -80,20 +81,40 @@ export function renderConfigEditor(renderer: ManifestRenderer, pluginManifest: M
     throw new Error("Buttons not found");
   }
 
+  const manifestCache = getManifestCache();
+  const pluginNames = Object.keys(manifestCache);
+  const pluginName = pluginNames.find((cachedPluginName) => {
+    return pluginManifest?.name === cachedPluginName;
+  });
+
+  if (!pluginName) {
+    throw new Error("Plugin URL not found");
+  }
+
+  const targetRepository = resolvePluginRepository(manifestCache[pluginName], pluginName);
   const parsedConfig = renderer.configParser.parseConfig(renderer.configParser.repoConfig || localStorage.getItem("config"));
   // for when `resetToDefault` is called and no plugin gets passed in, we still want to show the remove button
-  const isInstalled = parsedConfig?.plugins?.find((p) => p.uses[0].plugin.includes(normalizePluginName(pluginManifest?.name || "")));
+  const installedEntry = parsedConfig?.plugins?.find((p) => {
+    const configuredTarget = p.uses?.[0]?.plugin;
+    if (!configuredTarget) {
+      return false;
+    }
+    if (targetRepository && isMatchingPluginIdentifier(configuredTarget, targetRepository, manifestCache)) {
+      return true;
+    }
+    return Boolean(pluginManifest?.name && configuredTarget.includes(normalizePluginName(pluginManifest.name)));
+  });
 
   loadListeners({
     renderer,
     pluginManifest: pluginManifest || null,
-    withPluginOrInstalled: !!(plugin || isInstalled),
+    withPluginOrInstalled: Boolean(plugin || installedEntry),
     add,
     remove,
     resetToDefaultButton,
   }).catch(console.error);
 
-  if (plugin || isInstalled) {
+  if (plugin || installedEntry) {
     remove.disabled = false;
     remove.classList.remove("disabled");
   } else {
@@ -101,16 +122,7 @@ export function renderConfigEditor(renderer: ManifestRenderer, pluginManifest: M
     remove.classList.add("disabled");
   }
 
-  resetToDefaultButton.hidden = !!(plugin || isInstalled);
-  const manifestCache = getManifestCache();
-  const pluginNames = Object.keys(manifestCache);
-  const pluginName = pluginNames.find((pluginName) => {
-    return pluginManifest?.name === pluginName;
-  });
-
-  if (!pluginName) {
-    throw new Error("Plugin URL not found");
-  }
+  resetToDefaultButton.hidden = Boolean(plugin || installedEntry);
   const readme = manifestCache[pluginName].readme;
 
   if (readme) {
