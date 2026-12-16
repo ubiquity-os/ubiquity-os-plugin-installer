@@ -16,6 +16,7 @@ interface Uses {
 interface ManifestPreDecode {
   manifest: Manifest;
   homepageUrl?: string | null;
+  pluginRef?: string;
   error?: string;
   readme?: string;
 }

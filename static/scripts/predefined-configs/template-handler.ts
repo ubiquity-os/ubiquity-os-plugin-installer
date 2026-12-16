@@ -7,6 +7,7 @@ import { controlButtons } from "../rendering/control-buttons";
 import { parseConfigInputs } from "../rendering/input-parsing";
 import { addTrackedEventListener, updateGuiTitle } from "../rendering/utils";
 import { Manifest, ManifestPreDecode, Plugin, PluginConfig } from "../../types/plugins";
+import { resolvePluginRef } from "../../utils/plugin-ref";
 import { createConfigParamTooltip, createElement, createInputRow } from "../../utils/element-helpers";
 import { getManifestCache } from "../../utils/storage";
 import { STRINGS } from "../../utils/strings";
@@ -198,15 +199,16 @@ function writeRequiredConfig(plugins: { name: string; defaults: Manifest["config
   const newConfig = parseConfigInputs(configInputs, {} as Manifest, plugins);
 
   const manifestCache = getManifestCache();
-  const pluginNames = Object.values(manifestCache).map((plugin) => plugin.homepageUrl || plugin.manifest.name);
+  const cacheEntries = Object.values(manifestCache);
 
   const pluginArr: Plugin[] = [];
 
   for (const [name, config] of Object.entries(newConfig.config)) {
     // this relies on the worker deployment url containing the plugin name
-    const pluginUrl = pluginNames.find((url) => {
-      return url.includes(name);
+    const matchedEntry = cacheEntries.find((plugin) => {
+      return (plugin.homepageUrl || plugin.manifest.name).includes(name);
     });
+    const pluginUrl = matchedEntry ? resolvePluginRef(matchedEntry, matchedEntry.homepageUrl) : undefined;
 
     if (!pluginUrl) {
       toastNotification(`No plugin URL found for ${name}.`, {

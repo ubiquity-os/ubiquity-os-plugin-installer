@@ -1,6 +1,7 @@
 import { toastNotification } from "../../utils/toaster";
 import { ManifestRenderer } from "../render-manifest";
 import { Manifest, ManifestPreDecode, Plugin } from "../../types/plugins";
+import { resolvePluginRef } from "../../utils/plugin-ref";
 import { parseConfigInputs } from "./input-parsing";
 import { renderConfigEditor } from "./config-editor";
 import { normalizePluginName } from "./utils";
@@ -46,7 +47,7 @@ export function writeNewConfig(renderer: ManifestRenderer, option: "add" | "remo
 
   renderer.configParser.loadConfig();
   const normalizedPluginName = normalizePluginName(pluginManifest.manifest.name);
-  const pluginUrl = pluginManifest.homepageUrl;
+  const pluginUrl = resolvePluginRef(pluginManifest, pluginManifest.homepageUrl);
 
   if (!pluginUrl) {
     toastNotification(`No plugin URL found for ${normalizedPluginName}.`, {
