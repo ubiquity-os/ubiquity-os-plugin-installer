@@ -1,5 +1,5 @@
 ﻿import { describe, expect, it } from "@jest/globals";
-import { resolvePluginRef } from "../static/types/plugins";
+import { resolvePluginRef } from "../static/utils/plugin-ref";
 
 const FALLBACK_URL = "https://example.workers.dev";
 

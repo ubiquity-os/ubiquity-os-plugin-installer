@@ -1,6 +1,7 @@
 import { toastNotification } from "../../utils/toaster";
 import { ManifestRenderer } from "../render-manifest";
-import { Manifest, ManifestPreDecode, Plugin, resolvePluginRef } from "../../types/plugins";
+import { Manifest, ManifestPreDecode, Plugin } from "../../types/plugins";
+import { resolvePluginRef } from "../../utils/plugin-ref";
 import { parseConfigInputs } from "./input-parsing";
 import { renderConfigEditor } from "./config-editor";
 import { normalizePluginName } from "./utils";
